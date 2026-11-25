@@ -3,7 +3,7 @@ Contributors:      retrofitter
 Tags:              iteras, paywall, subscription, access control, block
 Requires at least: 6.5
 Tested up to:      7.0
-Stable tag:        1.3.0
+Stable tag:        1.3.1
 Requires PHP:      7.4
 Requires Plugins:  iteras
 License:           GPL-2.0-or-later
@@ -171,6 +171,9 @@ Yes, but in Iteras itself, not in this plugin. Iteras' `paywall_shortcode()` che
 Check that the paywall ID you logged in against is the same one that's actually assigned to that article, and that "Registered users" is enabled for *that* paywall specifically — it's per-paywall, not site-wide. Also check whether any other plugin or theme code has its own callback on Iteras' `iteras_override_content_paywall` filter: that filter chains (each callback receives the previous one's return value), so a callback that ignores its argument and returns a hardcoded value can silently discard this plugin's override, and any other plugin's, for every post. This happened on this site once already — see the 0.10.0 changelog entry below.
 
 == Changelog ==
+
+= 1.3.1 =
+* Fix: the Iteras Login Button no longer causes a PHP "Undefined array key 'query'" warning when Iteras' "User landing page" URL has no query string. The warning came from Iteras' own code and the link was already correct; it is now ignored for that one call only.
 
 = 1.3.0 =
 * **Security fix**: a post configured to allow "Registered users" (the "allow_user_level" checkbox on the Iteras Paywall CTA settings screen) was unknowingly exposed to full public access via any caching layer. Iteras' own cache-prevention headers are only sent when it believes a post is still paywalled — but unwalling a post for a "user"-level visitor via `iteras_override_content_paywall` (added in 0.10.0) makes Iteras see "not paywalled" too, and it has no way to know a specific visitor's own pass is the only reason. Confirmed directly: the full, untruncated response for a "user"-level-authorized visitor carried zero `Cache-Control`/no-cache headers at all — meaning any caching layer in front (a CDN, a reverse proxy, a host's page cache) would store that fully-open response and serve it to every subsequent visitor, including ones with no pass whatsoever, completely defeating that paywall. `gopublish_iteras_user_level_override_paywall()` now independently sends the same no-cache signals Iteras' own (private, uncallable) `emit_no_cache_signals()` does, whenever it's the reason a post opened up — regardless of what Iteras' own logic separately concludes.

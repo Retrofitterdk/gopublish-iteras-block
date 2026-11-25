@@ -583,7 +583,7 @@ No `uses_context` either. Callback is `gopublish_iteras_login_url_binding_callba
 3. If `user_url` is empty, returns `''` — no fallback to `subscribe_url`, since that would quietly reintroduce the "lands on a subscribe pitch" problem this is meant to avoid.
 4. Otherwise calls `Iteras::return_to_page_shortcode( [ 'url' => $login_url ] )` directly — the exact public method backing Iteras' own `[iteras-return-to-page]` shortcode, reused rather than reimplementing its `iterasnext`/`urlencode( REQUEST_URI )` logic.
 
-Note: calling that method on a URL with no existing query string triggers a harmless PHP "Undefined array key 'query'" warning inside Iteras' *own* code (debug-log only, the returned URL is still correct) — tried pre-empting it by appending a bare `?` first, but that flips a different branch of Iteras' own logic and produces a real bug (`?&iterasnext=...`), so it's left alone.
+Note: calling that method on a URL with no query string makes Iteras' own code raise a PHP "Undefined array key 'query'" warning, although the returned URL is still correct. Appending a bare `?` first is no fix: Iteras then builds `?&iterasnext=...`. Since 1.3.1 the callback ignores that one warning, and only for this call, with a temporary error handler (`gopublish_iteras_ignore_return_to_page_warning()`).
 
 ## Block Variations (`src/block-variations/`)
 

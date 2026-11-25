@@ -132,19 +132,34 @@ if ( ! function_exists( 'gopublish_iteras_login_url_binding_callback' ) ) {
 			return '';
 		}
 
-		// Note: when $login_url has no existing query string, Iteras' own
-		// return_to_page_shortcode() triggers a harmless PHP "Undefined
-		// array key 'query'" warning internally (parse_url() omits the key
-		// entirely for a URL with no '?', and its code unconditionally
-		// appends to it right after). The returned URL is still correct —
-		// tried pre-empting this by appending a bare '?' first, but that
-		// makes parse_url() return an empty-but-defined 'query' key, which
-		// flips a *different* branch of their own code (the one that
-		// prepends '&' between an existing query and the new parameter)
-		// and produces "?&iterasnext=..." — a real, visible bug, worse than
-		// the warning it was meant to silence. Left as a plain call; the
-		// warning is cosmetic (debug.log only) and the output is correct.
-		return $iteras->return_to_page_shortcode( [ 'url' => $login_url ] );
+		// When $login_url has no query string, Iteras' return_to_page_shortcode()
+		// raises "Undefined array key 'query'": parse_url() leaves the key out
+		// and Iteras appends to it anyway. The URL it returns is still correct.
+		// Adding a bare '?' first is no fix: Iteras then builds
+		// "?&iterasnext=...". So that one warning is ignored for this call
+		// only; every other error still reaches the normal handler.
+		set_error_handler( 'gopublish_iteras_ignore_return_to_page_warning', E_WARNING );
+		try {
+			return $iteras->return_to_page_shortcode( [ 'url' => $login_url ] );
+		} finally {
+			restore_error_handler();
+		}
+	}
+}
+
+/**
+ * Error handler that ignores only Iteras' "Undefined array key 'query'"
+ * warning from iteras-public.php; see gopublish_iteras_login_url_binding_callback().
+ *
+ * @param int    $errno   Error level.
+ * @param string $errstr  Error message.
+ * @param string $errfile File the error was raised in.
+ * @return bool True to ignore the warning, false to pass it on to PHP's handler.
+ */
+if ( ! function_exists( 'gopublish_iteras_ignore_return_to_page_warning' ) ) {
+	function gopublish_iteras_ignore_return_to_page_warning( $errno, $errstr, $errfile ) {
+		return str_contains( $errstr, 'Undefined array key "query"' )
+			&& str_ends_with( $errfile, 'iteras-public.php' );
 	}
 }
 
