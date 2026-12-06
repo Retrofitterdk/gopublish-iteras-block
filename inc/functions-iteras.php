@@ -293,25 +293,46 @@ if ( ! function_exists( 'iteras_get_default_paywall_cta_label' ) ) {
 }
 
 /**
- * Returns true if the given paywall ID is configured (via the "Iteras
- * Paywall CTA" settings screen, see inc/admin-settings.php) to treat a
- * registered-but-not-subscribed ("user" level) Iteras pass as sufficient
- * access, not just a paying subscription ("sub" level).
+ * Returns true if the given paywall ID is configured, in Iteras' own
+ * settings (its "Grant pass to" dropdown, synced into the `grant_pass_to`
+ * field on each entry in `Iteras::get_instance()->settings['paywalls']`),
+ * to treat a registered-but-not-subscribed ("user" level) Iteras pass as
+ * sufficient access, not just a paying subscription ("sub" level).
  *
- * Off by default — Iteras' own pass_authorized() (and, historically,
- * _iteras_pass_authorized() below) only ever recognise "sub" level, with no
- * exposed way to extend that check. This setting is this plugin's own,
- * additional allowance on top of that, scoped per paywall ID so most
- * paywalls keep requiring a real subscription.
+ * Through Iteras 1.x, this was this plugin's own setting (a checkbox on the
+ * "Iteras Paywall CTA" settings screen), because Iteras' own pass_authorized()
+ * only ever recognised "sub" level with no way to extend it — and because
+ * unwalling a post via a filter made Iteras' own cache-prevention blind to
+ * why, a real production bug this plugin had to separately patch around
+ * (see the 1.3.0 changelog entry). Iteras 2.1.0 made this setting native —
+ * per-paywall, in its own admin screen — correctly cache-safe by
+ * construction, so this plugin's own version of it was retired in favour of
+ * reading Iteras' setting directly. Requires clicking "Synchronize" on
+ * Settings → ITERAS after an Iteras update for `grant_pass_to` to appear in
+ * the synced data at all.
+ *
+ * Returns false (the conservative, "sub" required default) when Iteras
+ * isn't active, or when running an Iteras version from before 2.1.0 that
+ * doesn't sync this field at all — not an error case, just nothing to read.
  *
  * @param string $paywall_id
  * @return bool
  */
 if ( ! function_exists( 'iteras_paywall_allows_user_level' ) ) {
 	function iteras_paywall_allows_user_level( string $paywall_id ): bool {
-		$paywalls = get_option( 'gopublish_iteras_paywall_cta_settings', [] )['paywalls'] ?? [];
+		if ( ! class_exists( 'Iteras' ) ) {
+			return false;
+		}
 
-		return ! empty( $paywalls[ $paywall_id ]['allow_user_level'] );
+		$paywalls = Iteras::get_instance()->settings['paywalls'] ?? [];
+
+		foreach ( $paywalls as $paywall ) {
+			if ( ( $paywall['paywall_id'] ?? null ) === $paywall_id ) {
+				return ( $paywall['grant_pass_to'] ?? null ) === 'user';
+			}
+		}
+
+		return false;
 	}
 }
 
@@ -322,11 +343,14 @@ if ( ! function_exists( 'iteras_paywall_allows_user_level' ) ) {
  * cannot be called from outside the class. Prefixed with an underscore to
  * signal it is an internal helper; use iteras_user_has_access() instead.
  *
- * Unlike Iteras' own pass_authorized(), a "user" level pass also counts as
- * authorized for paywall IDs configured via iteras_paywall_allows_user_level()
- * — see inc/admin-settings.php. This is this plugin's own, additional
- * allowance; Iteras' own code and content-truncation logic never grants
- * this, see inc/content-paywall-override.php.
+ * Mirrors Iteras' own 2.1.0+ access_level_sufficient()/get_paywalls_access_level()
+ * semantics exactly: a "user" level pass is sufficient when *any* paywall in
+ * $restriction allows it (iteras_paywall_allows_user_level()), not only the
+ * specific paywall ID the pass entry matched — "the most permissive paywall
+ * decides" for the whole restriction set, per Iteras' own comment on
+ * get_paywalls_access_level(). On an Iteras version before 2.1.0 (no
+ * grant_pass_to data to read), iteras_paywall_allows_user_level() always
+ * returns false, so this falls back to Iteras' original "sub" level only.
  *
  * @param string   $pass        Raw value of the iteraspass cookie.
  * @param string[] $restriction List of paywall IDs to check against.
@@ -369,14 +393,20 @@ if ( ! function_exists( '_iteras_pass_authorized' ) ) {
 			$pass_paywall_ids = explode( ',', $parts[1] );
 			$access           = array_combine( $pass_paywall_ids, $access_levels );
 
+			// "Most permissive paywall decides" for the whole restriction —
+			// matches Iteras' own get_paywalls_access_level() exactly.
+			$user_level_sufficient = false;
+			foreach ( $restriction as $r ) {
+				if ( iteras_paywall_allows_user_level( $r ) ) {
+					$user_level_sufficient = true;
+					break;
+				}
+			}
+
 			foreach ( $restriction as $r ) {
 				$level = $access[ $r ] ?? null;
 
-				if ( $level === 'sub' ) {
-					return true;
-				}
-
-				if ( $level === 'user' && iteras_paywall_allows_user_level( $r ) ) {
+				if ( $level === 'sub' || ( $level === 'user' && $user_level_sufficient ) ) {
 					return true;
 				}
 			}

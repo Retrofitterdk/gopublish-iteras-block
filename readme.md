@@ -35,7 +35,6 @@ gopublish-iteras-block/
 │   ├── admin-settings.php            # "Iteras Paywall CTA" settings screen + reveals Iteras' hidden user_url field (admin-only)
 │   ├── shortcode-paywall-cta.php     # [iteras-paywall-cta] shortcode
 │   ├── block-bindings.php            # "paywall-label" + "customer-id" + "login-url" Block Bindings sources
-│   ├── content-paywall-override.php  # Unwalls full articles for "user"-level-allowed paywalls, via Iteras' own override filter
 │   └── post-content-layout-fix.php   # Keeps Iteras' auto paywall wrapper inside block-theme layout bounds
 ├── src/
 │   ├── blocks/
@@ -405,13 +404,13 @@ Validates the raw `iteraspass` cookie value against a list of paywall IDs. Repli
 1. Splits the cookie into a data segment and an HMAC signature (`sha1:…` or `sha256:…`).
 2. Verifies the HMAC against the signing key (skipped when no key is configured).
 3. Checks the pass expiry timestamp.
-4. Confirms at least one paywall ID in `$restriction` has `access_level = "sub"` — **or** `access_level = "user"` when that specific paywall ID has its "Registered users" checkbox ticked on the Iteras Paywall CTA settings screen (see `iteras_paywall_allows_user_level()` and [Iteras Paywall CTA settings](#iteras-paywall-cta-settings-incadmin-settingsphp) below). This is an addition on top of what Iteras' own private `pass_authorized()` checks — it never recognises `"user"` level, with no way to extend it directly.
+4. Confirms at least one paywall ID in `$restriction` has `access_level = "sub"` — **or** `access_level = "user"` when *any* paywall ID in `$restriction` has Iteras' own "Grant pass to" set to registered customers (see `iteras_paywall_allows_user_level()`) — "the most permissive paywall decides for the whole restriction", matching Iteras' own `get_paywalls_access_level()` exactly (since Iteras 2.1.0 — see [Retired: this plugin's own "Registered users" override](#retired-this-plugins-own-registered-users-override-through-13x) below for why this used to work differently).
 
 ---
 
 ### `iteras_paywall_allows_user_level( $paywall_id )`
 
-Returns `true` if the given paywall ID is configured (via its "Registered users" checkbox) to treat a registered-but-not-subscribed (`"user"` level) Iteras pass as sufficient access, not just a paying subscription (`"sub"` level). Reads the same option as `iteras_get_paywall_cta_field_for_post()`. Off by default for every paywall.
+Returns `true` if the given paywall ID has Iteras' own "Grant pass to" setting (Settings → ITERAS) set to registered customers rather than paying subscribers only — read directly from `grant_pass_to` on that paywall's entry in `Iteras::get_instance()->settings['paywalls']` (synced from Iteras since 2.1.0; requires clicking "Synchronize" after updating Iteras for this field to appear at all). Returns `false` on an older Iteras version that doesn't sync this field.
 
 ---
 
@@ -508,32 +507,24 @@ The Iteras Paywall block above only gates blocks placed *outside* `the_content`.
 [
     'default'  => [ 'pattern_id' => 31736, 'label' => '' ],
     'paywalls' => [
-        'jb4e3e8v9ajr' => [ 'label' => 'Privat', 'pattern_id' => 123, 'allow_user_level' => false ],
+        'jb4e3e8v9ajr' => [ 'label' => 'Privat', 'pattern_id' => 123 ],
         // one entry per paywall someone has actually configured
     ],
 ]
 ```
-Sanitized via `gopublish_iteras_cta_sanitize_settings()` (`absint()` on pattern IDs, `sanitize_text_field()` on labels and paywall-ID keys, cast to `bool` for `allow_user_level`).
+Sanitized via `gopublish_iteras_cta_sanitize_settings()` (`absint()` on pattern IDs, `sanitize_text_field()` on labels and paywall-ID keys).
 
 **Migration:** a one-time `admin_init` check (`gopublish_iteras_cta_maybe_migrate()`) seeds `default.pattern_id` from whatever synced-pattern ID the *previous* "Iteras Ordering" screen's free-text fallback CTA already referenced (parsed out of `[synced_pattern id="…"]`), so upgrading doesn't blank out an existing fallback. It's a no-op once the new option exists. The old option (`gopublish_iteras_ordering_settings`) is left in place, untouched and unused.
 
-## Content paywall override (`inc/content-paywall-override.php`)
+## Retired: this plugin's own "Registered users" override (through 1.3.x)
 
-Checking the "Registered users" box above only extends *this plugin's own* access checks (`iteras_user_has_access()`). It does nothing on its own about the actual article content — Iteras' own truncation (`Iteras::resolve_paywall_state()` / `potentially_paywall_content()` in `iteras-public.php`) is driven by its *private* `pass_authorized()` method, which only ever recognises `"sub"` level, with no hook to change how that specific check evaluates.
+Through 1.3.x, this plugin carried its own `inc/content-paywall-override.php`: a checkbox on the settings screen above, plus a callback on Iteras' `iteras_override_content_paywall` filter, that unwalled a post for a "user"-level visitor — because Iteras' own `pass_authorized()` only ever recognised `"sub"` level at the time, with no way to extend it. Forcing `post_is_paywalled` to `false` for that one visitor also blinded Iteras' own cache-prevention (`potentially_prevent_caching()` reads that same value, with no way to know *why* it became `false`), which was a real, confirmed production bug this plugin had to separately patch around in 1.3.0 (replicating Iteras' own private `emit_no_cache_signals()` by hand).
 
-The only exposed extension point is Iteras' own `iteras_override_content_paywall` filter — `apply_filters( 'iteras_override_content_paywall', $paywall_ids, $post, $user_authorized, $settings )` — which can force `post_is_paywalled` to `false` outright (or swap which paywall IDs apply), but can't make Iteras' check itself accept `"user"` level. So instead of trying to fix that check, `gopublish_iteras_user_level_override_paywall()` unwalls the post entirely for the current visitor once `iteras_user_has_access( $paywall_ids )` (now itself "user"-level aware per paywall, see above) says they qualify — same OR-across-paywall-IDs semantics as everywhere else in this plugin, so a post with several paywall IDs only needs *one* of them to match.
+**Iteras 2.1.0 made this entirely native, and correctly cache-safe by construction** — a per-paywall "Grant pass to" setting on Iteras' own dashboard (Settings → ITERAS, after clicking Synchronize), synced into WordPress as `grant_pass_to` on each entry in `Iteras::get_instance()->settings['paywalls']`. Iteras' own `get_paywalls_access_level()`/`pass_authorized()` read it directly, so `post_is_paywalled` and cache-prevention both stay correct on their own — no filter, no patched-on no-cache signals, no separate checkbox to keep in sync with Iteras' own setting.
 
-**Caution if adding another filter on the same hook:** this filter chains — each callback receives the *previous* callback's return value as its first argument, not the original. A callback that ignores that argument and returns a hardcoded value (as `disable_paywall()` in the theme's `inc/custom.php` used to, before being fixed alongside this feature) silently discards every other plugin's override.
+So `content-paywall-override.php` was deleted outright in 1.4.0, not deprecated — there's nothing left for it to do that Iteras doesn't already do correctly itself. `iteras_paywall_allows_user_level()` (used by the blocks and the post-access-correction script below) still exists with the same name and contract, but now reads `grant_pass_to` directly from Iteras' synced settings instead of this plugin's own option — so **the per-paywall "Registered users" checkbox that used to live on the settings screen above is gone; configure "Grant pass to" directly in Iteras' own settings instead, and click Synchronize here afterward.**
 
-### The caching gap this filter opened, and how it's closed
-
-Found in 1.3.0: Iteras' own cache-prevention (`potentially_prevent_caching()`, hooked `template_redirect` priority 1) decides whether to send no-cache headers by reading `post_is_paywalled` — the exact same value this override just forced to `false`. Since Iteras' logic has no way to know *why* a post is suddenly "not paywalled" — whether nothing was ever gated, or this one specific visitor's own pass just unlocked it — it sends nothing at all in the second case.
-
-Confirmed directly against a post configured to allow "Registered users": an anonymous request got Iteras' full `Cache-Control: no-cache` header set and truncated content, exactly as expected; the identical post requested with a valid `"user"`-level pass got the full, untruncated article — and *zero* cache-control headers of any kind. Any caching layer sitting in front of WordPress (a CDN, a reverse proxy, a host's own page cache) would store that fully-unlocked response and serve it to every subsequent visitor, including ones holding no pass at all — completely defeating that paywall, for every visitor, until the cache entry happened to expire.
-
-`gopublish_iteras_user_level_override_paywall()` now calls `gopublish_iteras_emit_no_cache_signals()` immediately before returning `false` — a direct replication of Iteras' own private `emit_no_cache_signals()` (same `DONOTCACHEPAGE`/`DONOTCACHEOBJECT`/`DONOTCACHEDB` constants, same LiteSpeed/WP Rocket signals, same `Cache-Control`/`Vary: Cookie` header set), called independently of whatever Iteras' own logic separately concludes. Gated on `paywall_server_side_validation` being enabled (the same condition Iteras' own mechanism checks) — if that's off, Iteras' entire paywall is already advisory-only by its own design, so there's nothing additional for this to protect.
-
-**If you have any paywalls configured with "Registered users" enabled, treat any existing cache as compromised and purge it after updating** — a stale cached copy from before this fix could already be serving full content to every visitor.
+**Caution for any site still on Iteras < 2.1.0:** `grant_pass_to` won't be present in the synced data at all, so `iteras_paywall_allows_user_level()` always returns `false` and every paywall behaves as `"sub"`-only — Iteras' own pre-2.1.0 behaviour, not a regression, but also not configurable from here anymore. Update Iteras to re-enable "Registered users" support.
 
 ## `[iteras-paywall-cta]` shortcode (`inc/shortcode-paywall-cta.php`)
 

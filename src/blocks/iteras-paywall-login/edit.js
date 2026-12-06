@@ -78,7 +78,7 @@ export default function Edit( { attributes, setAttributes } ) {
 					<RadioControl
 						label={ __( 'Access level', 'gopublish-iteras-block' ) }
 						help={ __(
-							'"Subscribers" matches Iteras\' own default. "Registered users" also accepts a free, non-paying sign-up — only useful for a paywall that has "Registered users" enabled on the Iteras Paywall CTA settings screen.',
+							'"Subscribers" matches Iteras\' own default. "Registered users" also accepts a free, non-paying sign-up — only useful for a paywall with "Grant pass to" set to registered customers in Iteras\' own settings (Settings → ITERAS).',
 							'gopublish-iteras-block'
 						) }
 						selected={ accessLevel }
@@ -108,7 +108,7 @@ export default function Edit( { attributes, setAttributes } ) {
 								{ sprintf(
 									/* translators: %s: comma-separated list of paywall names */
 									__(
-										'"Registered users" isn\'t enabled for: %s. Visitors who sign up here as a registered user still won\'t be granted access, until that\'s turned on for those paywalls on the Iteras Paywall CTA settings screen.',
+										'"Registered users" isn\'t enabled for: %s. Visitors who sign up here as a registered user still won\'t be granted access, until "Grant pass to" is set accordingly for those paywalls in Iteras\' own settings (Settings → ITERAS, then Synchronize here).',
 										'gopublish-iteras-block'
 									),
 									missingUserLevel

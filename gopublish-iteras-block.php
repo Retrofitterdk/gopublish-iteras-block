@@ -4,7 +4,7 @@
  * Description:       A block that reveals or hides inner content based on Iteras subscription access.
  * Requires at least: 6.1
  * Requires PHP:      7.4
- * Version:           1.3.1
+ * Version:           1.4.0
  * Author:            Retrofitter
  * License:           GPL-2.0-or-later
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
@@ -22,7 +22,6 @@ require_once plugin_dir_path( __FILE__ ) . 'inc/functions-iteras.php';
 require_once plugin_dir_path( __FILE__ ) . 'inc/post-content-layout-fix.php';
 require_once plugin_dir_path( __FILE__ ) . 'inc/shortcode-paywall-cta.php';
 require_once plugin_dir_path( __FILE__ ) . 'inc/block-bindings.php';
-require_once plugin_dir_path( __FILE__ ) . 'inc/content-paywall-override.php';
 
 if ( is_admin() ) {
 	require_once plugin_dir_path( __FILE__ ) . 'inc/admin-settings.php';
@@ -122,10 +121,11 @@ if ( ! function_exists( 'gopublish_iteras_block_editor_data' ) ) {
 			$paywalls = array_values( Iteras::get_instance()->settings['paywalls'] ?? [] );
 		}
 
-		// Merge in each paywall's "Registered users" setting (see
-		// inc/admin-settings.php) so the Iteras Paywall Login block's editor
-		// can warn when "Registered users" access is picked for a paywall
-		// that doesn't actually grant it — see iteras_paywall_allows_user_level().
+		// Normalizes Iteras' own native "Grant pass to" setting (synced as
+		// grant_pass_to on each paywall, since Iteras 2.1.0 — see
+		// iteras_paywall_allows_user_level()) into a plain boolean, so the
+		// Iteras Paywall Login block's editor can warn when "Registered
+		// users" access is picked for a paywall that doesn't actually grant it.
 		foreach ( $paywalls as &$paywall ) {
 			$paywall['allow_user_level'] = function_exists( 'iteras_paywall_allows_user_level' )
 				? iteras_paywall_allows_user_level( $paywall['paywall_id'] ?? '' )
